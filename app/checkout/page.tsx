@@ -354,7 +354,7 @@ function CheckoutPage() {
     });
     await saveAddressAfterOrder();
     clearCart();
-    router.push(`/order-confirmation?order=${data.id}${isGuest ? '&guest=1' : ''}`);
+    router.push(`/order-confirmation?order=${data.id}&key=${encodeURIComponent(data.order_key)}${isGuest ? '&guest=1' : ''}`);
   }
 
   async function handleRazorpaySubmit() {
@@ -421,7 +421,7 @@ function CheckoutPage() {
             });
             await saveAddressAfterOrder();
             clearCart();
-            router.push(`/order-confirmation?order=${order.id}${isGuest ? '&guest=1' : ''}`);
+            router.push(`/order-confirmation?order=${order.id}&key=${encodeURIComponent(order.order_key)}${isGuest ? '&guest=1' : ''}`);
             resolve();
           } catch (err) {
             reject(err);

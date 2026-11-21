@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { findUserByPhone } from '@/lib/find-user-by-phone';
+import { setSessionCookie } from '@/lib/session';
 
 const WP_URL = process.env.NEXT_PUBLIC_WP_URL!;
 const WC_URL = process.env.NEXT_PUBLIC_WC_API_URL!;
@@ -79,13 +80,15 @@ export async function POST(req: NextRequest) {
       } catch { /* non-blocking */ }
     }
 
-    return NextResponse.json({
+    const res = NextResponse.json({
       id: wcCustomer?.id ?? null,
       email: (wcCustomer?.email as string) ?? email,
       firstName: (wcCustomer?.first_name as string) ?? '',
       lastName: (wcCustomer?.last_name as string) ?? '',
       wcId: wcCustomer?.id ?? null,
     });
+    setSessionCookie(res, { id: (wcCustomer?.id as number) ?? null, email: (wcCustomer?.email as string) ?? email });
+    return res;
   } catch {
     return NextResponse.json({ error: 'Server error. Please try again.' }, { status: 500 });
   }

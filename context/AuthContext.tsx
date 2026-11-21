@@ -76,6 +76,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   function logout() {
     setUser(null);
     localStorage.removeItem('hamorge_user');
+    fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
   }
 
   async function sendRegisterOtp(phone: string): Promise<{ token: string | null; error: string | null }> {

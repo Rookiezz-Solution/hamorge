@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyOtp } from '@/lib/whatsapp-otp';
+import { setSessionCookie } from '@/lib/session';
 
 const WC_URL = process.env.NEXT_PUBLIC_WC_API_URL!;
 const KEY = process.env.WC_CONSUMER_KEY!;
@@ -65,13 +66,15 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: msg }, { status: res.status });
     }
 
-    return NextResponse.json({
+    const created = NextResponse.json({
       id: data.id,
       email: data.email,
       firstName: data.first_name,
       lastName: data.last_name,
       wcId: data.id,
     });
+    setSessionCookie(created, { id: data.id, email: data.email });
+    return created;
   } catch {
     return NextResponse.json({ error: 'Server error. Please try again.' }, { status: 500 });
   }

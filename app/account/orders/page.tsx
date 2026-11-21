@@ -19,6 +19,7 @@ interface LineItem {
 
 interface WCOrder {
   id: number;
+  order_key: string;
   status: string;
   date_created: string;
   total: string;
@@ -91,12 +92,12 @@ function ReturnPanel({ order, onClose }: { order: WCOrder; onClose: () => void }
   async function handleReturn() {
     if (!reason) return;
     setSubmitting(true);
-    await fetch(`/api/orders/${order.id}`, {
-      method: 'PATCH',
+    const res = await fetch('/api/orders/return', {
+      method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status: 'refunded', customer_note: `Return: ${reason}. ${note}`.trim() }),
+      body: JSON.stringify({ order: order.id, key: order.order_key, reason, note }),
     });
-    setDone(true);
+    if (res.ok) setDone(true);
     setSubmitting(false);
   }
 
@@ -156,6 +157,7 @@ function OrderDetail({ order, onBack }: { order: WCOrder; onBack: () => void }) 
   const [showReturn, setShowReturn] = useState(false);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [cancelError, setCancelError] = useState('');
   const [rating, setRating] = useState(0);
   const [hoverRating, setHoverRating] = useState(0);
   const [reviewText, setReviewText] = useState('');
@@ -301,6 +303,9 @@ function OrderDetail({ order, onBack }: { order: WCOrder; onBack: () => void }) 
           >
             CANCEL THE ORDER
           </button>
+          {cancelError && (
+            <p style={{ fontFamily: 'var(--font-inter)', fontSize: 'clamp(10px, 2.6vw, 12px)', color: '#c00', marginTop: 12 }}>{cancelError}</p>
+          )}
         </div>
       )}
 
@@ -328,13 +333,16 @@ function OrderDetail({ order, onBack }: { order: WCOrder; onBack: () => void }) 
                 onClick={async () => {
                   setShowCancelConfirm(false);
                   setCancelling(true);
-                  await fetch(`/api/orders/${order.id}`, {
-                    method: 'PATCH',
+                  setCancelError('');
+                  const res = await fetch('/api/orders/cancel', {
+                    method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ status: 'cancelled' }),
+                    body: JSON.stringify({ order: order.id, key: order.order_key }),
                   });
+                  const data = await res.json().catch(() => null);
                   setCancelling(false);
-                  setCurrentStatus('cancelled');
+                  if (res.ok) setCurrentStatus('cancelled');
+                  else setCancelError(data?.error ?? 'Could not cancel the order. Please contact us.');
                 }}
                 disabled={cancelling}
                 style={{ flex: 1, height: 48, border: '1px solid #000', background: '#fff', fontFamily: 'var(--font-inter)', fontSize: 'clamp(10px, 2.6vw, 12px)', letterSpacing: '0.12em', color: '#000', cursor: cancelling ? 'not-allowed' : 'pointer' }}
@@ -358,11 +366,12 @@ function OrdersList({ onSelect }: { onSelect: (order: WCOrder) => void }) {
 
   useEffect(() => {
     if (!user?.email) { setLoading(false); return; }
-    const params = new URLSearchParams({ email: user.email });
-    if (user.wcId) params.set('customer', String(user.wcId));
-    fetch(`/api/orders?${params.toString()}`)
-      .then(r => r.json())
-      .then(data => { if (Array.isArray(data)) setOrders(data); else setError('Could not load orders.'); })
+    fetch('/api/orders')
+      .then(async r => {
+        if (r.status === 401) { setError('Please log in again to view your orders.'); return; }
+        const data = await r.json();
+        if (Array.isArray(data)) setOrders(data); else setError('Could not load orders.');
+      })
       .catch(() => setError('Could not load orders.'))
       .finally(() => setLoading(false));
   }, [user]);
@@ -423,15 +432,16 @@ function OrdersList({ onSelect }: { onSelect: (order: WCOrder) => void }) {
 }
 
 // ── CONFIRMED ORDER SUMMARY ──────────────────────────────────────
-function ConfirmedOrderSummary({ orderId, onSelect }: { orderId: string; onSelect: (order: WCOrder) => void }) {
+function ConfirmedOrderSummary({ orderId, orderKey, onSelect }: { orderId: string; orderKey: string | null; onSelect: (order: WCOrder) => void }) {
   const [order, setOrder] = useState<WCOrder | null>(null);
 
   useEffect(() => {
-    fetch(`/api/orders/${orderId}`)
+    if (!orderKey) return;
+    fetch(`/api/orders/${orderId}?key=${encodeURIComponent(orderKey)}`)
       .then(r => r.json())
       .then(data => { if (data?.id) setOrder(data); })
       .catch(() => {});
-  }, [orderId]);
+  }, [orderId, orderKey]);
 
   if (!order) return null;
 
@@ -469,6 +479,7 @@ function ConfirmedOrderSummary({ orderId, onSelect }: { orderId: string; onSelec
 function OrdersContent() {
   const searchParams = useSearchParams();
   const orderId = searchParams.get('order');
+  const orderKey = searchParams.get('key');
   const isGuest = searchParams.get('guest') === '1';
   const [selectedOrder, setSelectedOrder] = useState<WCOrder | null>(null);
   const [showGate, setShowGate] = useState(false);
@@ -516,7 +527,7 @@ function OrdersContent() {
             </div>
           )}
 
-          {!guestMode && <ConfirmedOrderSummary orderId={orderId} onSelect={setSelectedOrder} />}
+          {!guestMode && <ConfirmedOrderSummary orderId={orderId} orderKey={orderKey} onSelect={setSelectedOrder} />}
         </div>
 
         {showGate && (

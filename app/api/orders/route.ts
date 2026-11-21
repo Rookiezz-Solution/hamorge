@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveLineItems, InputLineItem } from '@/lib/wc-line-items';
 import { sendPurchaseEvent } from '@/lib/meta-capi';
+import { readSession } from '@/lib/session';
 
 const WC_API = process.env.NEXT_PUBLIC_WC_API_URL!;
 const CK = process.env.WC_CONSUMER_KEY!;
@@ -18,12 +19,13 @@ interface WCOrder {
 }
 
 export async function GET(req: NextRequest) {
-  const customerId = req.nextUrl.searchParams.get('customer') ?? '';
-  const email = req.nextUrl.searchParams.get('email') ?? '';
+  // Identity comes from the signed login cookie, never from the query string — otherwise
+  // anyone who knew (or guessed) an email address could read that customer's orders.
+  const session = readSession(req);
+  if (!session) return NextResponse.json({ error: 'Please log in to view your orders.' }, { status: 401 });
 
-  if (!email) return NextResponse.json({ error: 'Email required' }, { status: 400 });
-
-  const targetEmail = email.toLowerCase();
+  const customerId = session.id ? String(session.id) : '';
+  const targetEmail = session.email.toLowerCase();
 
   // Run queries in parallel:
   // 1. Customer ID — server-side scoped to this user, trust the result.

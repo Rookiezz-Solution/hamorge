@@ -13,19 +13,20 @@ interface WCOrder {
 function OrderConfirmationContent() {
   const searchParams = useSearchParams();
   const orderId = searchParams.get('order');
+  const orderKey = searchParams.get('key');
   const isGuest = searchParams.get('guest') === '1';
   const [order, setOrder] = useState<WCOrder | null>(null);
 
   useEffect(() => {
-    if (!orderId) return;
-    fetch(`/api/orders/${orderId}`)
+    if (!orderId || !orderKey) return;
+    fetch(`/api/orders/${orderId}?key=${encodeURIComponent(orderKey)}`)
       .then(r => r.json())
       .then(data => { if (data?.id) setOrder(data); })
       .catch(() => { /* summary is a nice-to-have — page still works without it */ });
-  }, [orderId]);
+  }, [orderId, orderKey]);
 
   const itemCount = order?.line_items?.reduce((sum, i) => sum + i.quantity, 0) ?? null;
-  const ordersHref = `/account/orders${orderId ? `?order=${orderId}${isGuest ? '&guest=1' : ''}` : ''}`;
+  const ordersHref = `/account/orders${orderId ? `?order=${orderId}${orderKey ? `&key=${encodeURIComponent(orderKey)}` : ''}${isGuest ? '&guest=1' : ''}` : ''}`;
 
   return (
     <main style={{ paddingTop: 'clamp(100px, 20vw, 160px)', minHeight: '100vh', background: '#fff' }}>
