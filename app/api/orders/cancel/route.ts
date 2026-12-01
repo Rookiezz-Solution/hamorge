@@ -31,6 +31,9 @@ function describe(order: WCOrder) {
   let reason: string | null = null;
   if (order.status === 'cancelled') reason = 'already-cancelled';
   else if (!CANCELLABLE.includes(order.status)) reason = 'not-cancellable';
+  // An exchange order is held while the old item comes back, and cancelling it would
+  // leave the exchange half-done — staff handle those by hand.
+  else if (order.meta_data.some(m => m.key === 'exchange_of')) reason = 'exchange';
   else if (hasShipment(order)) reason = 'shipped';
   else canCancel = true;
 

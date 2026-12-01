@@ -6,6 +6,8 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useAuth } from '@/context/AuthContext';
 import CheckoutGate from '@/components/CheckoutGate';
+import ExchangePanel from '@/components/ExchangePanel';
+import { exchangeState } from '@/lib/exchange';
 
 interface LineItem {
   id: number;
@@ -23,6 +25,9 @@ interface WCOrder {
   status: string;
   date_created: string;
   total: string;
+  date_created_gmt?: string;
+  date_completed_gmt?: string | null;
+  billing?: { first_name?: string; last_name?: string; email?: string; phone?: string };
   line_items: LineItem[];
   meta_data: { key: string; value: string }[];
 }
@@ -155,6 +160,8 @@ function OrderDetail({ order, onBack }: { order: WCOrder; onBack: () => void }) 
   const isMobile = useIsMobile();
   const [currentStatus, setCurrentStatus] = useState(order.status);
   const [showReturn, setShowReturn] = useState(false);
+  const [exchangeLine, setExchangeLine] = useState<LineItem | null>(null);
+  const [exchangedOrderId, setExchangedOrderId] = useState<number | null>(null);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState('');
@@ -164,10 +171,18 @@ function OrderDetail({ order, onBack }: { order: WCOrder; onBack: () => void }) 
   const [submittingReview, setSubmittingReview] = useState(false);
   const [reviewDone, setReviewDone] = useState(false);
 
-  const label = STATUS_LABEL[currentStatus] ?? currentStatus.toUpperCase();
-  const desc = STATUS_DESC[currentStatus] ?? '';
+  // An exchange order waits (on hold) until the customer's original item reaches us.
+  const isExchangeOrder = (order.meta_data ?? []).some(m => m.key === 'exchange_of');
+  const heldExchange = isExchangeOrder && currentStatus === 'on-hold';
+  const label = heldExchange ? 'EXCHANGE CONFIRMED' : (STATUS_LABEL[currentStatus] ?? currentStatus.toUpperCase());
+  const desc = heldExchange
+    ? 'We’ll dispatch your new item once we receive the original item you’re returning.'
+    : (STATUS_DESC[currentStatus] ?? '');
   const isDelivered = currentStatus === 'completed';
-  const canCancel = currentStatus === 'processing' || currentStatus === 'pending' || currentStatus === 'on-hold';
+  const canCancel = !isExchangeOrder && (currentStatus === 'processing' || currentStatus === 'pending' || currentStatus === 'on-hold');
+  const exchange = exchangedOrderId
+    ? ({ eligible: false, reason: 'used', exchangeOrderId: exchangedOrderId } as const)
+    : exchangeState(order);
   const tracking = getTracking(order.meta_data ?? []);
   const trackingPending = !tracking && !['cancelled', 'refunded', 'failed', 'completed'].includes(currentStatus);
 
@@ -236,12 +251,27 @@ function OrderDetail({ order, onBack }: { order: WCOrder; onBack: () => void }) 
                 <p style={{ fontFamily: 'var(--font-inter)', fontSize: 'clamp(10px, 2.6vw, 12px)', letterSpacing: '0.06em', color: '#000', marginBottom: 6 }}>{item.name}</p>
                 <p style={{ fontFamily: 'var(--font-inter)', fontSize: 'clamp(10px, 2.6vw, 12px)', color: '#000', marginBottom: isDelivered ? 14 : 0 }}>₹ {(parseFloat(item.total) + parseFloat(item.total_tax || '0')).toFixed(2)}</p>
                 {isDelivered && (
-                  <button
-                    onClick={() => setShowReturn(true)}
-                    style={{ height: 36, padding: '0 20px', border: '1px solid #000', background: '#fff', fontFamily: 'var(--font-inter)', fontSize: 'clamp(10px, 2.6vw, 12px)', letterSpacing: '0.12em', color: '#000', cursor: 'pointer' }}
-                  >
-                    RETURN
-                  </button>
+                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <button
+                      onClick={() => setShowReturn(true)}
+                      style={{ height: 36, padding: '0 20px', border: '1px solid #000', background: '#fff', fontFamily: 'var(--font-inter)', fontSize: 'clamp(10px, 2.6vw, 12px)', letterSpacing: '0.12em', color: '#000', cursor: 'pointer' }}
+                    >
+                      RETURN
+                    </button>
+                    {exchange.eligible && (
+                      <button
+                        onClick={() => setExchangeLine(item)}
+                        style={{ height: 36, padding: '0 20px', border: '1px solid #000', background: '#fff', fontFamily: 'var(--font-inter)', fontSize: 'clamp(10px, 2.6vw, 12px)', letterSpacing: '0.12em', color: '#000', cursor: 'pointer' }}
+                      >
+                        EXCHANGE
+                      </button>
+                    )}
+                  </div>
+                )}
+                {isDelivered && !exchange.eligible && exchange.reason === 'used' && (
+                  <p style={{ fontFamily: 'var(--font-inter)', fontSize: 'clamp(10px, 2.6vw, 12px)', color: '#888', marginTop: 10 }}>
+                    Exchange requested{exchange.exchangeOrderId ? ` — order #${exchange.exchangeOrderId}` : ''}
+                  </p>
                 )}
               </div>
             </div>
@@ -307,6 +337,19 @@ function OrderDetail({ order, onBack }: { order: WCOrder; onBack: () => void }) 
             <p style={{ fontFamily: 'var(--font-inter)', fontSize: 'clamp(10px, 2.6vw, 12px)', color: '#c00', marginTop: 12 }}>{cancelError}</p>
           )}
         </div>
+      )}
+
+      {exchangeLine && (
+        <ExchangePanel
+          orderId={order.id}
+          orderKey={order.order_key}
+          lineItemId={exchangeLine.id}
+          itemName={exchangeLine.name}
+          credit={parseFloat(exchangeLine.total) + parseFloat(exchangeLine.total_tax || '0')}
+          billing={order.billing ?? {}}
+          onClose={() => setExchangeLine(null)}
+          onDone={id => setExchangedOrderId(id)}
+        />
       )}
 
       {showReturn && <ReturnPanel order={order} onClose={() => setShowReturn(false)} />}

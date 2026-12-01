@@ -43,7 +43,7 @@ export default function ShippingPage() {
 
         <p style={S.title}>Exchange</p>
         <p style={S.body}>
-          If you want to change size/design, we offer free exchange within 15 days ( one time only)
+          If you want to change size/design, we offer free exchange within 15 days ( one time only). Choose your new item from your order page — your original amount is applied towards it and you pay only the difference if it costs more. Your new item is dispatched once we receive the original.
         </p>
 
       </div>
