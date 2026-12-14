@@ -42,6 +42,7 @@ const STATUS_LABEL: Record<string, string> = {
   cancelled: 'ORDER CANCELLED',
   refunded: 'ORDER REFUNDED',
   failed: 'ORDER FAILED',
+  'return-requested': 'RETURN REQUESTED',
 };
 
 const STATUS_DESC: Record<string, string> = {
@@ -54,6 +55,7 @@ const STATUS_DESC: Record<string, string> = {
   cancelled: 'Your order has been cancelled.',
   refunded: 'Your order has been refunded.',
   failed: 'Payment failed. Please try again.',
+  'return-requested': 'We have received your return request. Our team will contact you to arrange the pickup.',
 };
 
 const RETURN_REASONS = [
@@ -87,22 +89,28 @@ function useIsMobile() {
 
 
 // ── RETURN PANEL ─────────────────────────────────────────────────
-function ReturnPanel({ order, onClose }: { order: WCOrder; onClose: () => void }) {
+function ReturnPanel({ order, onClose, onDone }: { order: WCOrder; onClose: () => void; onDone: () => void }) {
   const isMobile = useIsMobile();
   const [reason, setReason] = useState('');
   const [note, setNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
+  const [error, setError] = useState('');
 
   async function handleReturn() {
     if (!reason) return;
     setSubmitting(true);
+    setError('');
     const res = await fetch('/api/orders/return', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ order: order.id, key: order.order_key, reason, note }),
-    });
-    if (res.ok) setDone(true);
+    }).catch(() => null);
+    if (res?.ok) { setDone(true); onDone(); }
+    else {
+      const data = await res?.json().catch(() => null);
+      setError(data?.error ?? 'Could not submit your request. Please try again.');
+    }
     setSubmitting(false);
   }
 
@@ -138,6 +146,7 @@ function ReturnPanel({ order, onClose }: { order: WCOrder; onClose: () => void }
               >
                 {submitting ? 'SUBMITTING...' : 'RETURN'}
               </button>
+              {error && <p style={{ fontFamily: 'var(--font-inter)', fontSize: 'clamp(10px, 2.6vw, 12px)', color: '#c00', marginTop: 12 }}>{error}</p>}
             </div>
             <div>
               <textarea
@@ -178,13 +187,15 @@ function OrderDetail({ order, onBack }: { order: WCOrder; onBack: () => void }) 
   const desc = heldExchange
     ? 'We’ll dispatch your new item once we receive the original item you’re returning.'
     : (STATUS_DESC[currentStatus] ?? '');
+  // Set once a return has been requested — including on older orders that never got the status.
+  const returnRequested = currentStatus === 'return-requested' || (order.meta_data ?? []).some(m => m.key === 'return_requested');
   const isDelivered = currentStatus === 'completed';
   const canCancel = !isExchangeOrder && (currentStatus === 'processing' || currentStatus === 'pending' || currentStatus === 'on-hold');
   const exchange = exchangedOrderId
     ? ({ eligible: false, reason: 'used', exchangeOrderId: exchangedOrderId } as const)
     : exchangeState(order);
   const tracking = getTracking(order.meta_data ?? []);
-  const trackingPending = !tracking && !['cancelled', 'refunded', 'failed', 'completed'].includes(currentStatus);
+  const trackingPending = !tracking && !['cancelled', 'refunded', 'failed', 'completed', 'return-requested'].includes(currentStatus);
 
   async function handleReview() {
     if (!rating) return;
@@ -252,12 +263,15 @@ function OrderDetail({ order, onBack }: { order: WCOrder; onBack: () => void }) 
                 <p style={{ fontFamily: 'var(--font-inter)', fontSize: 'clamp(10px, 2.6vw, 12px)', color: '#000', marginBottom: isDelivered ? 14 : 0 }}>₹ {(parseFloat(item.total) + parseFloat(item.total_tax || '0')).toFixed(2)}</p>
                 {isDelivered && (
                   <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-                    <button
+                    {!returnRequested && <button
                       onClick={() => setShowReturn(true)}
                       style={{ height: 36, padding: '0 20px', border: '1px solid #000', background: '#fff', fontFamily: 'var(--font-inter)', fontSize: 'clamp(10px, 2.6vw, 12px)', letterSpacing: '0.12em', color: '#000', cursor: 'pointer' }}
                     >
                       RETURN
-                    </button>
+                    </button>}
+                    {returnRequested && (
+                      <p style={{ fontFamily: 'var(--font-inter)', fontSize: 'clamp(10px, 2.6vw, 12px)', color: '#888' }}>Return requested — our team will contact you.</p>
+                    )}
                     {exchange.eligible && (
                       <button
                         onClick={() => setExchangeLine(item)}
@@ -352,7 +366,7 @@ function OrderDetail({ order, onBack }: { order: WCOrder; onBack: () => void }) 
         />
       )}
 
-      {showReturn && <ReturnPanel order={order} onClose={() => setShowReturn(false)} />}
+      {showReturn && <ReturnPanel order={order} onClose={() => setShowReturn(false)} onDone={() => setCurrentStatus('return-requested')} />}
 
       {/* Cancel confirmation dialog */}
       {showCancelConfirm && (
